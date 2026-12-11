@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+type: software
+message: "If you use github-social-preview-generator in research, benchmarks, or production documentation, please cite it as below."
+title: "github-social-preview-generator"
+abstract: "Deterministic, offline social preview images for GitHub repositories. Zero dependencies, no secrets, no network at render time."
+authors:
+  - family-names: "Salmi"
+    given-names: "Fabrizio"
+    alias: "fabriziosalmi"
+repository-code: "https://github.com/fabriziosalmi/github-social-preview-generator"
+url: "https://github.com/fabriziosalmi/github-social-preview-generator"
+license: "MIT"
+version: "1.0.0"
+date-released: "2026-09-03"
+keywords:
+  - "automation"
+  - "branding"
+  - "developer-tools"
+  - "github"
+  - "image-generation"
+  - "opengraph"
+  - "social-preview"
+  - "svg"
+  - "python"
+  - "open-source"
