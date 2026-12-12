@@ -4,6 +4,7 @@
     gspg preview    render one repository without touching the manifest
     gspg audit      report which repositories have a custom preview
     gspg gallery    build the public gallery page
+    gspg import     build or refresh a manifest from a GitHub account
     gspg doctor     check the local toolchain
     gspg list       show the available templates and patterns
     gspg init       write a starter manifest
