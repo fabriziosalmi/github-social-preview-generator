@@ -33,6 +33,9 @@ class Backend:
 
     def __init__(self, executable: str) -> None:
         self.executable = executable
+        #: Why the executable cannot run, once a probe has found out; None while it works.
+        self.problem: Optional[str] = None
+        self._probed: Dict[Tuple[str, ...], str] = {}
 
     @classmethod
     def find(cls) -> Optional["Backend"]:
@@ -71,7 +74,22 @@ class Backend:
         if not os.path.exists(destination) or os.path.getsize(destination) == 0:
             raise RenderError("%s produced no output for %s" % (self.name, source))
 
+    def usable(self) -> bool:
+        """Whether the executable runs at all, judged by its ``--version`` probe.
+
+        A file on PATH is not enough: a launcher left behind by an uninstalled
+        application exists but exits with 126 or 127, and must not be picked.
+        """
+        self.version()
+        return self.problem is None
+
     def _probe(self, args: Sequence[str]) -> str:
+        key = tuple(args)
+        if key not in self._probed:
+            self._probed[key] = self._run_probe(args)
+        return self._probed[key]
+
+    def _run_probe(self, args: Sequence[str]) -> str:
         try:
             result = subprocess.run(
                 [self.executable] + list(args),
@@ -79,7 +97,16 @@ class Backend:
                 stderr=subprocess.STDOUT,
                 timeout=20,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except OSError as error:
+            self.problem = "cannot run: %s" % (error.strerror or error,)
+            return "unknown"
+        except subprocess.TimeoutExpired:
+            self.problem = "did not answer %s within 20 s" % (" ".join(args),)
+            return "unknown"
+        if result.returncode != 0:
+            self.problem = "%s %s exited with %d" % (
+                self.executable, " ".join(args), result.returncode,
+            )
             return "unknown"
         text = result.stdout.decode("utf-8", "replace")
         match = re.search(r"(\d+\.\d+(?:\.\d+)?)", text)
@@ -188,18 +215,39 @@ class ChromiumBackend(Backend):
 BACKENDS: Tuple[type, ...] = (ResvgBackend, RsvgBackend, InkscapeBackend, ChromiumBackend)
 
 
-def available() -> Dict[str, str]:
-    """Return ``{backend name: version}`` for every rasteriser on this machine."""
-    found: Dict[str, str] = {}
+def _installed() -> List[Backend]:
+    """Every rasteriser found on this machine, in preference order, working or not."""
+    found: List[Backend] = []
     for backend_class in BACKENDS:
         backend = backend_class.find()
         if backend is not None:
-            found[backend.name] = backend.version()
+            found.append(backend)
     return found
 
 
+def available() -> Dict[str, str]:
+    """Return ``{backend name: version}`` for every rasteriser that runs on this machine."""
+    return {
+        backend.name: backend.version() for backend in _installed() if backend.usable()
+    }
+
+
+def broken() -> Dict[str, str]:
+    """Return ``{backend name: problem}`` for every rasteriser found that cannot run."""
+    return {
+        backend.name: backend.problem or "cannot run"
+        for backend in _installed()
+        if not backend.usable()
+    }
+
+
 def select(preferred: Optional[str] = None) -> Backend:
-    """Pick a backend, honouring an explicit ``preferred`` name."""
+    """Pick a backend, honouring an explicit ``preferred`` name.
+
+    Automatic selection skips a rasteriser that cannot run and uses the next
+    one that does. An explicit ``preferred`` one that cannot run is an error,
+    never silently replaced by another.
+    """
     if preferred:
         for backend_class in BACKENDS:
             if backend_class.name == preferred:
@@ -209,21 +257,31 @@ def select(preferred: Optional[str] = None) -> Backend:
                         "rasteriser %r is not installed; found: %s"
                         % (preferred, ", ".join(sorted(available())) or "none")
                     )
+                if not backend.usable():
+                    raise RenderError(
+                        "rasteriser %r is installed but cannot run (%s); "
+                        "repair or remove it, or pick another with --backend"
+                        % (preferred, backend.problem)
+                    )
                 return backend
         raise RenderError(
             "unknown rasteriser %r; supported: %s"
             % (preferred, ", ".join(cls.name for cls in BACKENDS))
         )
-    for backend_class in BACKENDS:
-        backend = backend_class.find()
-        if backend is not None:
+    skipped: List[str] = []
+    for backend in _installed():
+        if backend.usable():
             return backend
+        skipped.append("%s (%s)" % (backend.name, backend.problem))
     raise RenderError(
-        "no SVG rasteriser found. Install one of: %s\n"
+        "no SVG rasteriser found%s. Install one of: %s\n"
         "  macOS:  brew install librsvg      (rsvg-convert)\n"
         "  Debian: apt install librsvg2-bin\n"
         "  Rust:   cargo install resvg"
-        % (", ".join(cls.name for cls in BACKENDS),)
+        % (
+            "; found but cannot run: " + ", ".join(skipped) if skipped else "",
+            ", ".join(cls.name for cls in BACKENDS),
+        )
     )
 
 

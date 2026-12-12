@@ -367,11 +367,16 @@ def command_doctor(args: argparse.Namespace) -> int:
     printer = Printer(quiet=args.quiet)
     printer.heading("Rasterisers")
     found = raster.available()
-    if found:
-        for name in sorted(found):
-            printer.ok("%-14s %s" % (name, found[name]))
-    else:
-        printer.fail("none found - install librsvg (rsvg-convert) or resvg")
+    unusable = raster.broken()
+    for name in sorted(found):
+        printer.ok("%-14s %s" % (name, found[name]))
+    for name in sorted(unusable):
+        printer.fail("%-14s broken: %s" % (name, unusable[name]))
+    if not found:
+        printer.fail(
+            "%s - install librsvg (rsvg-convert) or resvg"
+            % ("none works" if unusable else "none found",)
+        )
 
     printer.heading("Glyph packs")
     from .typography import Face
