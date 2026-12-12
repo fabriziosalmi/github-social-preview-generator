@@ -58,7 +58,13 @@ class Manifest:
         return chosen
 
 
-def load(path: str = DEFAULT_MANIFEST) -> Manifest:
+def read_document(path: str = DEFAULT_MANIFEST) -> Dict[str, Any]:
+    """Read a manifest file as a raw document, with one consistent error path.
+
+    Every command that opens a manifest goes through here, so a broken file
+    produces the same short message instead of a traceback from whichever
+    command happened to read it first.
+    """
     if not os.path.exists(path):
         raise ConfigError(
             "manifest not found: %s\nRun `gspg init` to create a starter manifest."
@@ -66,9 +72,13 @@ def load(path: str = DEFAULT_MANIFEST) -> Manifest:
         )
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            raw = json.load(handle)
+            return json.load(handle)
     except ValueError as error:
         raise ConfigError("%s is not valid JSON: %s" % (path, error))
+
+
+def load(path: str = DEFAULT_MANIFEST) -> Manifest:
+    raw = read_document(path)
 
     if not isinstance(raw, dict):
         raise ConfigError("%s must contain a JSON object at the top level" % (path,))

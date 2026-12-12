@@ -337,9 +337,7 @@ def command_import(args: argparse.Namespace) -> int:
     fetched = importer_module.fetch(args.owner, args.timeout, args.include_forks)
 
     if os.path.exists(args.manifest):
-        import json as _json
-        with open(args.manifest, "r", encoding="utf-8") as handle:
-            document = _json.load(handle)
+        document = config.read_document(args.manifest)
         existing = document.get("repositories") or []
     else:
         document = config.starter(args.owner)

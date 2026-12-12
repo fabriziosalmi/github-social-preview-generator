@@ -102,6 +102,21 @@ class ManifestFiles(unittest.TestCase):
         with self.assertRaises(ConfigError):
             config.load(self.path)
 
+    def test_read_document_reports_invalid_json_with_the_path(self):
+        """Every command shares this reader, so the error names the file once."""
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write("{not json")
+        with self.assertRaises(ConfigError) as caught:
+            config.read_document(self.path)
+        message = str(caught.exception)
+        self.assertIn(self.path, message)
+        self.assertIn("not valid JSON", message)
+
+    def test_read_document_returns_the_raw_object(self):
+        self.write({"version": 1, "repositories": [{"repo": "o/n"}]})
+        document = config.read_document(self.path)
+        self.assertEqual(document["repositories"][0]["repo"], "o/n")
+
     def test_a_future_version_is_refused(self):
         self.write({"version": 99, "repositories": []})
         with self.assertRaises(ConfigError):
