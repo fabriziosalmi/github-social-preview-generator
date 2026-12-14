@@ -202,3 +202,51 @@ class Backends(unittest.TestCase):
     def test_available_backends_report_a_version(self):
         for name, version in raster.available().items():
             self.assertTrue(version.startswith(name.split("-")[0]) or version, name)
+
+
+@unittest.skipIf(os.name == "nt", "the fake rasterisers are POSIX shell scripts")
+class BrokenRasteriser(unittest.TestCase):
+    """A rasteriser on PATH that cannot run is reported broken and never picked."""
+
+    def setUp(self):
+        self.directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.directory)
+        # A launcher left behind by a removed application: it exists, and exits 126.
+        self.fake("resvg", "exit 126")
+        self.fake("inkscape", "exit 126")
+        self.fake("rsvg-convert", 'echo "rsvg-convert version 2.58.0"')
+        path = os.environ.get("PATH", "")
+        os.environ["PATH"] = self.directory
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+        # Chromium is also looked up at fixed paths, which a test machine may have.
+        backends = raster.BACKENDS
+        raster.BACKENDS = (raster.ResvgBackend, raster.RsvgBackend, raster.InkscapeBackend)
+        self.addCleanup(setattr, raster, "BACKENDS", backends)
+
+    def fake(self, name, body):
+        path = os.path.join(self.directory, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\n%s\n" % (body,))
+        os.chmod(path, 0o755)
+
+    def test_doctor_lists_it_as_broken_not_available(self):
+        self.assertEqual(raster.available(), {"rsvg-convert": "rsvg-convert 2.58.0"})
+        problems = raster.broken()
+        self.assertEqual(sorted(problems), ["inkscape", "resvg"])
+        self.assertIn("exited with 126", problems["inkscape"])
+
+    def test_automatic_selection_skips_it(self):
+        self.assertEqual(raster.select().name, "rsvg-convert")
+
+    def test_an_explicit_choice_is_refused_not_replaced(self):
+        with self.assertRaises(RenderError) as caught:
+            raster.select("inkscape")
+        self.assertIn("cannot run", str(caught.exception))
+        self.assertIn("126", str(caught.exception))
+
+    def test_nothing_that_runs_is_a_clear_error(self):
+        os.remove(os.path.join(self.directory, "rsvg-convert"))
+        with self.assertRaises(RenderError) as caught:
+            raster.select()
+        self.assertIn("found but cannot run", str(caught.exception))
+        self.assertIn("inkscape", str(caught.exception))
